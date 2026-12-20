@@ -1,3 +1,5 @@
 gradio
 matplotlib
 numpy
+plotly
+ffmpeg-python
