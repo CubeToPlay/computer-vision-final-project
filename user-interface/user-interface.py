@@ -70,7 +70,7 @@ def saveVideos(teacher_path, student_path):
     student_saved = run_dir / f"student{Path(student_path).suffix}"
     shutil.copy(teacher_path, teacher_saved)
     shutil.copy(student_path, student_saved)
-    return str(run_dir), str(teacher_saved), str(student_saved)
+    return run_dir, str(teacher_saved), str(student_saved)
 
 def onEvaluateButtonClick(teacher_video_path, student_video_path):
     if teacher_video_path is None or student_video_path is None:
@@ -105,14 +105,16 @@ with gr.Blocks() as interface:
                 sources=["upload", "webcam"],
                 format="mp4",
                 label="Teacher Video",
-                include_audio=False
+                include_audio=False,
+                webcam_options=gr.WebcamOptions(mirror=True),
             )
             
             student_video_input = gr.Video(
                 sources=["upload", "webcam"],
                 format="mp4",
                 label="Student Video",
-                include_audio=False
+                include_audio=False,
+                webcam_options=gr.WebcamOptions(mirror=True),
             )
 
             evaluate_button = gr.Button("Evaluate", variant="primary")
