@@ -58,6 +58,51 @@ def split(frames, n_train, n_test):
     return frames[pick], frames[test]
 
 
+def video_info(video):
+    cap = cv2.VideoCapture(video)
+    info = [int(cap.get(p)) for p in (cv2.CAP_PROP_FRAME_COUNT, cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT)]
+    cap.release()
+    return info
+
+
+# Use the longest stretch with the whole body in view, unless --start or --end are given.
+def frame_range(bbx, width, height, start=-1, end=-1, seen=None):
+    auto = usable_range(bbx, width, height, seen)
+    first = start if start >= 0 else auto[0]
+    last = end if end >= 0 else auto[1]
+
+    # Stop if fewer than 50 frames are left, saying whether the chosen frames are too few or the body is cut off.
+    count = max(0, last - first + 1)
+    if count < 50 and start >= 0 and end >= 0:
+        raise ValueError(f"--start {first} --end {last} gives only {count} frames; GauHuman needs at least 50.")
+    if count < 50:
+        raise ValueError(f"The dancer is fully in view in only {count} frames in a row; GauHuman needs at least 50. "
+                         "Film the whole body, head to feet, or pass --start and --end to use frames where part "
+                         "of it is cut off.")
+    return first, last
+
+
+def save(out_dir, video, train, test, **arrays):
+    # Save each chosen frame twice: named by frame number for GauHuman, and numbered 0, 1, 2, ... for SAM.
+    needed = np.union1d(train, test)
+    img_dir, sam_dir = os.path.join(out_dir, "images"), os.path.join(out_dir, "sam_frames")
+    for d in (img_dir, sam_dir, os.path.join(out_dir, "mask")):
+        os.makedirs(d, exist_ok=True)
+    wanted = {int(f): k for k, f in enumerate(needed)}
+    cap = cv2.VideoCapture(video)
+    for fid in range(int(needed[-1]) + 1):
+        ok, frame = cap.read()
+        if not ok:
+            raise RuntimeError(f"Could not read frame {fid} of {video}")
+        if fid in wanted:
+            cv2.imwrite(os.path.join(img_dir, f"{fid:06d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+            cv2.imwrite(os.path.join(sam_dir, f"{wanted[fid]:05d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
+    cap.release()
+
+    # Pack the camera, the fits, the boxes and the chosen frames into gvhmr_smplx.npz.
+    np.savez(os.path.join(out_dir, "gvhmr_smplx.npz"), train_ids=train, test_ids=test, mask_frames=needed, **arrays)
+
+
 # Save the frames GauHuman trains and tests on, and pack GVHMR's camera, fits and boxes into gvhmr_smplx.npz.
 def main():
     ap = argparse.ArgumentParser()
@@ -83,26 +128,11 @@ def main():
 
     # Stop unless the video, the boxes and the fits have the same number of frames.
     video = os.path.join(a.gvhmr_dir, "0_input_video.mp4")
-    cap = cv2.VideoCapture(video)
-    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-    W, H = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    n, W, H = video_info(video)
     if not (n == len(bbx) == len(fits["transl"])):
         raise ValueError(f"Frame counts differ: video {n}, boxes {len(bbx)}, fits {len(fits['transl'])}. "
                          "Use GVHMR's own 0_input_video.mp4.")
-
-    # Use the longest stretch with the whole body in view, unless --start or --end are given.
-    auto = usable_range(bbx, W, H, seen)
-    start = a.start if a.start >= 0 else auto[0]
-    end = a.end if a.end >= 0 else auto[1]
-
-    # Stop if fewer than 50 frames are left, saying whether the chosen frames are too few or the body is cut off.
-    count = max(0, end - start + 1)
-    if count < 50 and a.start >= 0 and a.end >= 0:
-        raise ValueError(f"--start {start} --end {end} gives only {count} frames; GauHuman needs at least 50.")
-    if count < 50:
-        raise ValueError(f"The dancer is fully in view in only {count} frames in a row; GauHuman needs at least 50. "
-                         "Film the whole body, head to feet, or pass --start and --end to use frames where part "
-                         "of it is cut off.")
+    start, end = frame_range(bbx, W, H, a.start, a.end, seen)
     usable = np.arange(start, end + 1)
 
     # Leave out frames where another dancer overlaps this one.
@@ -114,28 +144,12 @@ def main():
             raise ValueError(f"Only {len(usable)} frames have nobody overlapping the person. Raise --max-overlap, "
                              "or use a clip where the dancers stand further apart.")
     train, test = split(usable, a.n_train, a.n_test)
-    needed = np.union1d(train, test)
 
-    # Save each chosen frame twice: named by frame number for GauHuman, and numbered 0, 1, 2, ... for SAM.
-    img_dir, sam_dir = os.path.join(a.out_dir, "images"), os.path.join(a.out_dir, "sam_frames")
-    for d in (img_dir, sam_dir, os.path.join(a.out_dir, "mask")):
-        os.makedirs(d, exist_ok=True)
-    wanted = {int(f): k for k, f in enumerate(needed)}
-    for fid in range(end + 1):
-        ok, frame = cap.read()
-        if not ok:
-            raise RuntimeError(f"Could not read frame {fid} of {video}")
-        if fid in wanted:
-            cv2.imwrite(os.path.join(img_dir, f"{fid:06d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
-            cv2.imwrite(os.path.join(sam_dir, f"{wanted[fid]:05d}.jpg"), frame, [cv2.IMWRITE_JPEG_QUALITY, 95])
-    cap.release()
-
-    # Pack the camera, the fits, the boxes and the chosen frames into gvhmr_smplx.npz.
-    np.savez(os.path.join(a.out_dir, "gvhmr_smplx.npz"), frame_ids=np.arange(n), K=K, scale=np.float32(a.scale),
-             width=W, height=H, train_ids=train, test_ids=test, mask_frames=needed, bbx_xyxy=bbx.astype(np.float32),
-             **({} if others is None else dict(others_xyxy=others.astype(np.float32),
-                                               others_id=boxes["others_id"].numpy().astype(np.int32))),
-             **fits)
+    save(a.out_dir, video, train, test, frame_ids=np.arange(n), K=K, scale=np.float32(a.scale), width=W, height=H,
+         bbx_xyxy=bbx.astype(np.float32),
+         **({} if others is None else dict(others_xyxy=others.astype(np.float32),
+                                           others_id=boxes["others_id"].numpy().astype(np.int32))),
+         **fits)
     print(f"Video: {n} frames, {W}x{H}. Using frames {start}-{end} "
           f"({'automatic: whole body in frame' if (a.start, a.end) == (-1, -1) else 'your choice'}).")
     print(f"{len(train)} training frames, {len(test)} held-out test frames -> {a.out_dir}")

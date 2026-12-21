@@ -24,9 +24,14 @@ import torch
 from PIL import Image
 from scipy.spatial.transform import Rotation
 
+from prepare_flowhmr import read_motion
+
 
 # Load GVHMR's gravity-aligned world fits for every video frame, and the video's frame rate (30 if unknown).
 def load_motion(gvhmr_dir):
+    if gvhmr_dir.endswith(".npz"):
+        motion = np.load(gvhmr_dir, allow_pickle=False)
+        return read_motion(motion, "global"), float(motion["fps"])
     res = torch.load(os.path.join(gvhmr_dir, "hmr4d_results.pt"), map_location="cpu", weights_only=True)
     params = {k: v.numpy().astype(np.float32) for k, v in res["smpl_params_global"].items()}
     fps = cv2.VideoCapture(os.path.join(gvhmr_dir, "0_input_video.mp4")).get(cv2.CAP_PROP_FPS)
@@ -175,7 +180,7 @@ def main():
     sys.path.insert(0, os.getcwd())
     from arguments import PipelineParams
     from gaussian_renderer import render
-    from scene.gvhmr_reader import big_pose, run_smplx, smplx_model, smplx_params
+    from scene.gvhmr_reader import big_pose, hands, run_smplx, smplx_model, smplx_params
     from utils.graphics_utils import focal2fov, getProjectionMatrix_refine, getWorld2View2
 
     # Load both motions and match their frames.
@@ -193,7 +198,7 @@ def main():
     for (p, fps), frames in zip(motions, pairs):
         params, posed = [], []
         for f in frames:                              # SMPL-X for each frame, without GVHMR's translation
-            q = smplx_params(p["global_orient"][f], p["body_pose"][f], p["betas"][f], np.zeros(3))
+            q = smplx_params(p["global_orient"][f], p["body_pose"][f], p["betas"][f], np.zeros(3), **hands(p, f))
             xyz, _ = run_smplx(model, q)
             params.append(q)
             posed.append(xyz)

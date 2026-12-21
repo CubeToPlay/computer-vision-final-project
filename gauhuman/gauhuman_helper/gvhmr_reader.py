@@ -30,11 +30,15 @@ def smplx_model():
 
 
 # Pack one frame's SMPL-X parameters as (1, n) float32 arrays, with the hands, face and expression at zero.
-def smplx_params(global_orient, body_pose, betas, transl):
-    p = {"global_orient": global_orient, "body_pose": body_pose, "betas": betas, "transl": transl}
+def smplx_params(global_orient, body_pose, betas, transl, **parts):
+    p = {"global_orient": global_orient, "body_pose": body_pose, "betas": betas, "transl": transl, **parts}
     p = {k: np.asarray(v, np.float32).reshape(1, -1) for k, v in p.items()}
-    p.update({k: np.zeros((1, n), np.float32) for k, n in ZERO_PARTS.items()})
+    p.update({k: np.zeros((1, n), np.float32) for k, n in ZERO_PARTS.items() if k not in p})
     return p
+
+
+def hands(motion, f):
+    return {k: motion[k][f] for k in ("left_hand_pose", "right_hand_pose") if k in motion}
 
 
 # Pose the body, and add the keys GauHuman expects to p (poses, shapes, R, Th).
@@ -77,7 +81,7 @@ def frame_camera(d, model, big, fid, uid, image, msk, image_path=""):
     w2c = np.eye(4)
 
     # Pose the body with GVHMR's fit, and find the image area its bounds cover.
-    p = smplx_params(d["global_orient"][fid], d["body_pose"][fid], d["betas"][fid], d["transl"][fid])
+    p = smplx_params(d["global_orient"][fid], d["body_pose"][fid], d["betas"][fid], d["transl"][fid], **hands(d, fid))
     xyz, bound = run_smplx(model, p)
     bound_mask = get_bound_2d_mask(bound, K, w2c[:3], image.size[1], image.size[0])
     bp, bp_xyz, bp_bound = big
