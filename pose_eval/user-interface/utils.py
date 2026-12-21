@@ -2,6 +2,9 @@ import torch
 import smplx
 import trimesh
 
+import torch, numpy as np
+from scipy.spatial.transform import Rotation as R
+
 model = smplx.create("models", model_type="smplx", gender="neutral", use_pca=False, num_betas=10, batch_size=1)
 
 def frame_to_vertices(betas, body_pose, global_orient, transl):
@@ -14,9 +17,6 @@ def frame_to_vertices(betas, body_pose, global_orient, transl):
         )
 
     return out.vertices[0].numpy()
-
-import torch, numpy as np
-from scipy.spatial.transform import Rotation as R
 
 def load_motion(path):
     res = torch.load(path, map_location="cpu")
