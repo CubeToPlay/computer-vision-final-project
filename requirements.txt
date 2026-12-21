@@ -3,3 +3,6 @@ matplotlib
 numpy
 plotly
 ffmpeg-python
+trimesh
+imageio
+scipy
