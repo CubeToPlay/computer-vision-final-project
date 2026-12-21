@@ -2,7 +2,8 @@
 
 Usage: python run_together.py --teacher <name> --student <name> [--grade-dir <grader results>] [--iterations 1200]
 Run run_gauhuman.py for both names first (same --iterations). With --grade-dir, frames are paired the way the
-grader paired them (its --offset); without it, both videos are assumed to start at the same moment.
+grader paired them (its --offset) and the student is tinted red where the grader found a body part over 20 deg
+off; without it, both videos are assumed to start at the same moment.
 Writes side_by_side.mp4, preview.gif and still.jpg to results/<teacher>_vs_<student>/.
 """
 import argparse
@@ -30,7 +31,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--teacher", required=True, help="the teacher's --name from run_gauhuman.py")
     ap.add_argument("--student", required=True, help="the student's --name from run_gauhuman.py")
-    ap.add_argument("--grade-dir", type=Path, help="grader results with details.npz, to pair frames the way it did")
+    ap.add_argument("--grade-dir", type=Path,
+                    help="grader results with details.npz, to pair frames the way it did and tint the student")
     ap.add_argument("--iterations", type=int, default=1200)
     ap.add_argument("--redo", action="store_true")
     a = ap.parse_args()
@@ -47,13 +49,16 @@ def main():
         motions.append(source.read_text().strip())
         trained.append(int(ply.stat().st_mtime))
 
-    # Pair the frames the way the grader did, or assume both videos start at the same moment.
+    # Pair the frames the way the grader did and tint the student by its errors, or assume both videos start
+    # at the same moment.
     offset = grader_offset(a.grade_dir) if a.grade_dir else 0
+    grade = ["--grade_dir", a.grade_dir.resolve()] if a.grade_dir else []
 
-    # Stop if the same avatars, motions and offset were already rendered.
-    # trained = when each avatar was saved, so retraining one renders again
+    # Stop if the same avatars, motions, offset and grade were already rendered.
+    # trained, graded = when each avatar and the grader's results were saved, so redoing either renders again
     out = HERE / "results" / f"{a.teacher}_vs_{a.student}"
-    settings = dict(motions=motions, trained=trained, iterations=a.iterations, offset=offset)
+    graded = int((a.grade_dir / "details.npz").stat().st_mtime) if a.grade_dir else None
+    settings = dict(motions=motions, trained=trained, iterations=a.iterations, offset=offset, graded=graded)
     info = out / "settings.json"
     if not a.redo and (out / "side_by_side.mp4").exists() and info.exists() and json.loads(info.read_text()) == settings:
         print("Already rendered with these settings (--redo to render again):", out)
@@ -63,7 +68,7 @@ def main():
     shutil.rmtree(out, ignore_errors=True)
     run(sys.executable, HERE / "render_together.py", "--left", avatars[0], "--right", avatars[1],
         "--left_gvhmr", motions[0], "--right_gvhmr", motions[1], "--iteration", a.iterations, "--offset", offset,
-        "--out", out)
+        *grade, "--out", out)
     info.write_text(json.dumps(settings, indent=1))
     print("\nResults in", out)
 

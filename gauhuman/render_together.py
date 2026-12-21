@@ -6,6 +6,8 @@ Run from the GauHuman checkout (run_together.py does this):
       --left_gvhmr <teacher GVHMR folder> --right_gvhmr <student GVHMR folder> --iteration 1200 --out <folder>
 --offset pairs left frame i with right frame i + offset, as the grader does (run_together.py reads it
 from the grader's results); 0 means both videos start at the same moment.
+--grade_dir tints the right dancer (the student) by the grader's errors, as render_errors.py does:
+red where a body part is over 20 deg off.
 Writes side_by_side.mp4, preview.gif and still.jpg to --out.
 """
 import argparse
@@ -171,6 +173,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=-1, help="how many seconds to render (-1: all)")
     ap.add_argument("--offset", type=int, default=0,
                     help="right frame minus left frame, as in the grader (0: both videos start together)")
+    ap.add_argument("--grade_dir", help="grader results with details.npz: tint the right dancer by its errors")
     ap.add_argument("--gap", type=float, default=0.3, help="space between the two dancers, in metres")
     ap.add_argument("--width", type=int, default=1280)
     ap.add_argument("--height", type=int, default=720)
@@ -232,13 +235,25 @@ def main():
     black = torch.zeros(3, device="cuda")
     labels = a.labels.split(",")
 
+    # With grader results, find the right dancer's errors for each frame the grader paired, and which joints
+    # each of its Gaussians moves with.
+    errors = {}
+    if a.grade_dir:
+        from error_colors import RED_OVER, load_errors
+        from render_errors import gaussian_tints, render_tinted, skinning_weights
+        student_frames, bone_errors = load_errors(os.path.join(a.grade_dir, "details.npz"))
+        errors = dict(zip(student_frames.tolist(), bone_errors))
+        with torch.no_grad():
+            weights = skinning_weights(avatars[1], big_xyz)
+
     tmp = tempfile.mkdtemp()
     os.makedirs(a.out, exist_ok=True)
     with torch.no_grad():
         for i in range(len(pairs[0])):
-            # Render each dancer alone on black.
+            # Render each dancer alone on black, the right one tinted by its errors if the grader paired this frame.
             layers = []
-            for d, g in zip(dancers, avatars):
+            student_frame = int(pairs[1][i])
+            for side, (d, g) in enumerate(zip(dancers, avatars)):
                 q = dict(d["params"][i])
                 q["R"] = d["turn"]                                     # turn the whole body to face the camera
                 q["Th"] = (d["turn"] @ d["transl"][i] + d["offset"])[None]  # and move it to its place on the floor
@@ -246,11 +261,14 @@ def main():
                                       image_width=W, world_view_transform=wvt, full_proj_transform=full,
                                       camera_center=center, smpl_param=to_cuda(q), big_pose_smpl_param=big_param,
                                       big_pose_world_vertex=big_xyz)
-                out = render(cam, g, pipe, black)
+                if side == 1 and student_frame in errors:
+                    out = render_tinted(cam, g, pipe, black, *gaussian_tints(weights, errors[student_frame]))
+                else:
+                    out = render(cam, g, pipe, black)
                 layers.append((out["render"], out["render_alpha"], out["render_depth"]))
 
-            # Combine them, write each name above its dancer's head and the left video's time in the corner,
-            # and save the frame.
+            # Combine them, write each name above its dancer's head, the left video's time in the corner and the
+            # color key if the student is tinted, and save the frame.
             img = (composite(layers, black).permute(1, 2, 0).cpu().numpy() * 255).astype(np.uint8)
             img = cv2.cvtColor(img, cv2.COLOR_RGB2BGR)
             for d, label in zip(dancers, labels):
@@ -261,6 +279,9 @@ def main():
                             (255, 255, 255), 2, cv2.LINE_AA)
             cv2.putText(img, f"{pairs[0][i] / motions[0][1]:5.1f} s", (16, H - 18), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
                         (200, 200, 200), 2, cv2.LINE_AA)
+            if errors:
+                cv2.putText(img, f"red: over {RED_OVER} deg off", (16, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                            (200, 200, 200), 2, cv2.LINE_AA)
             cv2.imwrite(os.path.join(tmp, f"{i:05d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 95])
 
     # Save the middle frame as still.jpg, every frame in side_by_side.mp4, and about 10 frames per sec in preview.gif.
