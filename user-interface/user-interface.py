@@ -77,7 +77,7 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path):
         yield (gr.skip(),) * 9
         return
 
-    yield (gr.update(interactive=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip())
+    yield (gr.update(interactive=False), gr.update(interactive=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip())
 
     # Save the videos in a directory
     saved_dir_path, teacher_saved_path, student_saved_path = saveVideos(teacher_video_path, student_video_path)
@@ -91,10 +91,18 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path):
     evaluated_teacher_video_path = teacher_saved_path
     evaluated_student_video_path = student_saved_path
 
+    yield (gr.update(interactive=False), gr.update(interactive=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), evaluated_teacher_video_path, evaluated_student_video_path, f"**Score:** {score}/100", makePlot(score_list), gr.update(label="Waiting for 3D Reconstruction... (may take a while)"))
+
+    # Wait for the 3d model reconstruction
+    time.sleep(10)
+
+    # Render SMPL
+    
+
     # zip the evaluated directory
     evaluated_zip_path = shutil.make_archive(str(SAVE_ROOT / f"{saved_dir_path.name}_results"), "zip", root_dir=saved_dir_path)
 
-    yield (gr.update(interactive=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), evaluated_teacher_video_path, evaluated_student_video_path, f"**Score:** {score}/100", makePlot(score_list), gr.update(value=evaluated_zip_path, interactive=True))
+    yield (gr.update(interactive=True), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.update(label="Download Results", value=evaluated_zip_path, interactive=True))
 
 with gr.Blocks() as interface:
     gr.Markdown("# Dance Coreography Assessment")
@@ -149,11 +157,13 @@ with gr.Blocks() as interface:
         with gr.Column(scale=3, visible=True) as loading_column:
             processing_html = gr.HTML(value='<h1 class="full-box centered-md"><div class="loading-dots">Processing</div></h1>', elem_id="full-html", visible=False)
 
+    smpl_video_result = gr.Video(sources=[], label="SMPL", interactive=False, include_audio=False, visible=False, elem_id="smpl_result")
+
     # Evaluates the videos by calling the required models
     evaluate_button.click(
         fn=onEvaluateButtonClick,
         inputs=[teacher_video_input, student_video_input],
-        outputs=[evaluate_button, loading_column, processing_html, results_column, teacher_video_result, student_video_result, output_score_markdown, plot_output, download_button],
+        outputs=[smpl_video_result, evaluate_button, loading_column, processing_html, results_column, teacher_video_result, student_video_result, output_score_markdown, plot_output, download_button],
     )
 
     # Controls for the video results
