@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dance comparison</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f1f4fa;color:#172434;font:14px system-ui;display:flex;flex-direction:column;height:100dvh}
+header,footer,section{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:10px 14px}
+header,footer{background:#fff;border:1px solid #dfe4ee}
+header{border-radius:14px 14px 0 0}
+footer{border-radius:0 0 14px 14px}
+strong{margin-right:auto}button,select{border:1px solid #dce1eb;background:white;padding:7px 11px;border-radius:9px;color:inherit;font:inherit;cursor:pointer}
+button:hover,select:hover{background:#e7edf8}
+#play{background:#182a41;color:white;min-width:70px}
+main{flex:1;min-height:0;position:relative}
+canvas{height:100%;width:100%;object-fit:contain;display:block;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+canvas.pixels{cursor:default;touch-action:auto}
+#views{display:flex;padding:3px;gap:2px;border-radius:12px;background:#eef1f6}
+#views button{border:none;background:none;color:#52647b;font-weight:550}
+#views button[aria-pressed=true]{background:#fff;color:#152c46;box-shadow:0 1px 4px #10263b22}
+#views button:disabled{opacity:.4;cursor:default}
+#training{font-weight:600;color:#2457a0}
+[hidden]{display:none!important}
+@media(max-width:600px){body{font-size:12px}header,footer,section{padding:6px;gap:5px}button,select{padding:6px}#views{order:-1;width:100%}#views button{flex:1}#play{min-width:45px}}
+#msg{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);text-align:center}
+section{font-size:12px;color:#53647b;justify-content:space-between}
+#seek{flex:1;min-width:85px;accent-color:#285ebb}
+output{font-variant-numeric:tabular-nums}
+label{display:flex;align-items:center;gap:4px}
+#score{font-weight:650}
+</style>
+<header>
+<strong id="method"></strong>
+<div id="views" role="group" aria-label="Display">
+<button data-mode="pixels">2D pixels</button>
+<button data-mode="mesh">SMPL-X</button>
+<button data-mode="avatar">GauHuman</button>
+</div>
+<label id="trainingRow">Trained with <select id="training" aria-label="Avatar training"></select></label>
+<label><input id="errors" type="checkbox">Student errors</label>
+<button id="reset">Reset view</button><button id="full" title="Full screen" aria-label="Full screen">⛶</button>
+</header>
+<main><canvas width="960" height="540"></canvas><div id="msg">Loading 3D scene…</div></main>
+<section><span id="hint">Drag to orbit · Scroll to zoom · Shift-drag to pan</span><output id="score"></output></section>
+<footer><button id="play">Play</button><button id="prev" aria-label="Previous frame">‹</button><button id="next" aria-label="Next frame">›</button>
+<input id="seek" type="range" min="0" value="0" aria-label="Matched frame"><output id="count"></output>
+<select id="speed" aria-label="Speed"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select></footer>
+<script>
+const settings = /*SETTINGS*/;
+const get = id => document.getElementById(id);
+const canvas = document.querySelector('canvas'), ctx = canvas.getContext('2d');
+const limit = (v,a,b) => Math.max(a,Math.min(b,v));
+const last = settings.scores.length - 1;
+get('method').textContent = settings.method;
+get('seek').max = last;
+const views=[...document.querySelectorAll('[data-mode]')];
+const pairs=Object.entries(settings.training ?? (settings.avatars?{original:'GVHMR'}:{}));
+for (const [key,label] of pairs) {
+  get('training').add(new Option(label,key));
+  if (label===settings.method) get('training').value=key;
+}
+let mode=pairs.length?'avatar':'mesh';
+let index=0, busy=false, pending=false, playing=false, start=0, drag=null, camera={};
+let revision=0;
+
+function controls(){
+  for (const button of views) {
+    const view=button.dataset.mode;
+    button.setAttribute('aria-pressed',String(view===mode));
+    button.disabled=(view==='pixels'&&!settings.pixels)||(view==='avatar'&&!pairs.length);
+  }
+  get('trainingRow').hidden=mode!=='avatar';
+  get('training').disabled=pairs.length<2;
+  get('reset').hidden=mode==='pixels';
+  canvas.classList.toggle('pixels',mode==='pixels');
+  const hint=mode==='pixels'?'Matched RGB frames':'Drag to orbit · Scroll to zoom · Shift-drag to pan';
+  get('hint').textContent=get('errors').checked?'Bone direction error · Green ≤ 10° · Orange ≤ 20° · Red > 20°':hint;
+}
+
+// Hold the current frame and camera when changing the display or trained appearance.
+function switchView(view){
+  pause();
+  mode=view;
+  revision++;
+  controls();
+  draw();
+}
+views.forEach(button=>button.onclick=()=>switchView(button.dataset.mode));
+get('training').onchange=()=>switchView(mode);
+get('errors').onchange=()=>switchView(mode);
+
+// Fetch only the newest camera position if a drag produces more events than rendered frames.
+async function draw() {
+  if (busy) { pending=true; return; }
+  busy=true;
+  const current=index, version=revision;
+  const params=new URLSearchParams({...camera,index:current,mode,training:get('training').value||'original',errors:get('errors').checked});
+  try {
+    const r=await fetch(location.pathname+'/frame?'+params);
+    if (!r.ok) throw Error('Could not render this view. Try SMPL-X mesh or check the UI log.');
+    const image=await createImageBitmap(await r.blob());
+    if (version!==revision) {image.close();return;}
+    if (canvas.width!==image.width || canvas.height!==image.height) {
+      canvas.width=image.width;
+      canvas.height=image.height;
+    }
+    ctx.drawImage(image,0,0);
+    image.close();
+    get('msg').textContent='';
+    get('seek').value=current;
+    get('count').textContent=(current+1)+' / '+(last+1);
+    get('score').textContent='Frame score  '+settings.scores[current].toFixed(1)+' / 100';
+  } catch(e) {
+    pause();
+    get('msg').textContent=e.message;
+  } finally {
+    busy=false;
+    if (pending) {pending=false;draw();}
+  }
+}
+function reset() {camera={yaw:0,pitch:5,zoom:1.1,x:0,y:0};draw();}
+function pause(){playing=false;get('play').textContent='Play';}
+function seek(n){pause();revision++;index=limit(n,0,last);draw();}
+
+// Use the 30 fps grading timeline, even when network latency limits the display rate.
+function tick(now){
+  if (!playing) return;
+  const n=Math.min(last,Math.floor((now-start)*.03*Number(get('speed').value)));
+  if (n!==index) {index=n;draw();}
+  if (index===last) pause();
+  else requestAnimationFrame(tick);
+}
+get('play').onclick=()=>{
+  if (playing) return pause();
+  if (index===last) index=0;
+  start=performance.now()-index/(.03*Number(get('speed').value));
+  playing=true;
+  get('play').textContent='Pause';
+  requestAnimationFrame(tick);
+};
+get('seek').oninput=e=>seek(Number(e.target.value));
+get('prev').onclick=()=>seek(index-1);
+get('next').onclick=()=>seek(index+1);
+get('speed').onchange=pause;
+get('reset').onclick=reset;
+get('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+canvas.onpointerdown=e=>{if(mode==='pixels')return;canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY];};
+canvas.onlostpointercapture=()=>drag=null;
+canvas.onpointermove=e=>{
+  if (!drag || mode==='pixels') return;
+  const dx=e.clientX-drag[0],dy=e.clientY-drag[1];
+  drag=[e.clientX,e.clientY];
+  if (e.shiftKey) {
+    camera.x=limit(camera.x-dx*.005/camera.zoom,-4,4);
+    camera.y=limit(camera.y+dy*.005/camera.zoom,-4,4);
+  } else {
+    camera.yaw=(camera.yaw-dx*.45)%360;
+    camera.pitch=limit(camera.pitch+dy*.3,-75,75);
+  }
+  draw();
+};
+canvas.addEventListener('wheel',e=>{
+  if(mode==='pixels')return;
+  e.preventDefault();
+  camera.zoom=limit(camera.zoom*Math.exp(-e.deltaY*.001),.45,4);
+  draw();
+},{passive:false});
+controls();
+reset();
+</script>
+</html>

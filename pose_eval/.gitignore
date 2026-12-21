@@ -22,3 +22,10 @@ __pycache__/
 # Local inference caches and generated comparisons
 /results/pipeline/
 /.motion_cache
+
+# Keep UI environments, recordings and per-run outputs local.
+/.ui
+/.ui-hub
+/.ui-sam
+/results/runs
+/results/library

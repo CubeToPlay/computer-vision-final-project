@@ -1,0 +1,21 @@
+# GauHuman checkout, venv and anything showing a person stay local
+/GauHuman/
+/gauhuman-venv/
+/results/**/*.mp4
+/results/**/*.gif
+/results/**/*.png
+/results/**/*.jpg
+*.npz
+*.pt
+*.pth
+*.pkl
+*.ply
+*.zip
+*.whl
+__pycache__/
+*.py[cod]
+.DS_Store
+
+/GauHuman
+/gauhuman-venv
+/results

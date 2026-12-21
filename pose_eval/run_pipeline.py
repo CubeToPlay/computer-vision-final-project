@@ -1,4 +1,4 @@
-"""Recover and grade a pair of single-dancer videos filmed with a fixed camera."""
+"""Recover and grade a pair of single-dancer videos using GVHMR or FlowHMR."""
 import argparse
 import hashlib
 import json
@@ -39,12 +39,17 @@ def inputs(folder, role, model):
 
 
 def recover(args, model, role, path):
-    folder = args.cache / model / f"{role}-{clip_id(path)}-static"
+    camera = "moving" if args.moving_camera else "static"
+    folder = args.cache / model / f"{role}-{clip_id(path)}-{camera}"
     motion, video = inputs(folder, role, model)
     force = role == "teacher" and args.redo_teacher
     required = [motion, video]
+    if model == "gvhmr" and args.save_motion:
+        required.append(folder / role / "preprocess/bbx.pt")
     if model == "flowhmr":
         required += [folder / role / "flowhmr_latest.npz", folder / "keypoints.npy"]
+    if model == "flowhmr" and args.save_motion:
+        required.append(folder / role / f"{role}_bbox.npz")
     if not force and all(f.is_file() and f.stat().st_size for f in required):
         print(f"Reusing {model} {role}: {folder.name}", flush=True)
         return motion, video
@@ -60,7 +65,7 @@ def recover(args, model, role, path):
                 "-c:v", "libx264", "-pix_fmt", "yuv420p", clip)
         if model == "gvhmr":
             execute(sys.executable, "tools/demo/demo.py", "--video", clip, "--output_root", job,
-                    "-s", cwd=ROOT / "GVHMR")
+                    *([] if args.moving_camera else ["-s"]), cwd=ROOT / "GVHMR")
         else:
             # FlowHMR's CLI hardcodes OUTPUT_ROOT. Override it only in the child process.
             cli = "import sys,run_v2m_demo_generation as demo; demo.OUTPUT_ROOT=sys.argv.pop(1); demo.main()"
@@ -81,9 +86,33 @@ def recover(args, model, role, path):
     return motion, video
 
 
+# Keep the three files GauHuman reads, even if the motion cache is refreshed later.
+def save_motion(source, destination):
+    for name in ("hmr4d_results.pt", "0_input_video.mp4", "preprocess/bbx.pt"):
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / name, target)
+
+
 def grade_pair(args, model):
-    teacher, tv = recover(args, model, "teacher", args.teacher)
-    student, sv = recover(args, model, "student", args.student)
+    # Group selection already ran GVHMR on the chosen boxes. Running it again loses the IDs.
+    if args.selected:
+        teacher, tv = inputs(args.selected, "teacher", model)
+        student, sv = inputs(args.selected, "student", model)
+    else:
+        teacher, tv = recover(args, model, "teacher", args.teacher)
+        student, sv = recover(args, model, "student", args.student)
+        if args.save_motion and model == "gvhmr":
+            save_motion(teacher.parent, args.output / "motion/teacher")
+            save_motion(student.parent, args.output / "motion/student")
+
+        if args.save_motion and model == "flowhmr":
+            # Keep the tracked boxes alongside the same trimmed frames as the SMPL-X poses.
+            for role, motion in (("teacher", teacher), ("student", student)):
+                dest = args.output / "flow_tracks"
+                dest.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(motion.parent / role / f"{role}_bbox.npz", dest)
+
     out = args.output / model
     execute(sys.executable, ROOT / "evaluate_poses_GVHMR.py", "--assets-root", ROOT,
             "--teacher", teacher, "--student", student, "--teacher-video", tv,
@@ -91,13 +120,19 @@ def grade_pair(args, model):
             "--offset", args.offset, "--output", out)
     report = json.loads((out / "summary.json").read_text())
     print(f"{model}: {report['total']:.2f}/100, {report['matched_frames']} pairs, {out}", flush=True)
+    if args.choreography:
+        execute(sys.executable, ROOT / "grade_choreography.py", out, "--checkpoint", args.checkpoint)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--teacher", type=Path, required=True)
-    parser.add_argument("--student", type=Path, required=True)
+    parser.add_argument("--teacher", type=Path)
+    parser.add_argument("--student", type=Path)
+    parser.add_argument("--selected", type=Path, help="Folder containing both selected GVHMR tracks")
+    parser.add_argument("--moving-camera", action="store_true", help="Estimate camera motion with GVHMR")
+    parser.add_argument("--save-motion", action="store_true", help="Keep GVHMR inputs for GauHuman")
     parser.add_argument("--redo-teacher", action="store_true", help="Force new teacher predictions")
+    parser.add_argument("--choreography", action="store_true", help="Also save a separate choreography score")
     parser.add_argument("--model", choices=(*MODELS, "both"), default="both")
     parser.add_argument("--offset", type=int, default=0, help="Student minus teacher, in 30 fps frames")
     parser.add_argument("--output", type=Path, default=ROOT / "results/pipeline")
@@ -106,13 +141,27 @@ def main():
     sibling = Path(sys.prefix).parent / "flowhmr/bin/python"
     parser.add_argument("--flow-python", default=os.getenv("FLOWHMR_PYTHON", str(sibling if sibling.exists() else sys.executable)))
     args = parser.parse_args()
+    if args.moving_camera and args.model != "gvhmr":
+        parser.error("Moving cameras require --model gvhmr")
+    if args.selected:
+        if args.model != "gvhmr" or args.teacher or args.student or args.redo_teacher:
+            parser.error("Use --selected with --model gvhmr and no input videos or teacher refresh")
+        args.selected = args.selected.expanduser().resolve()
+        for role in ("teacher", "student"):
+            for path in inputs(args.selected, role, "gvhmr"):
+                if not path.is_file():
+                    parser.error(f"Missing selected dancer file: {path}")
+    elif not (args.teacher and args.student):
+        parser.error("Provide --teacher and --student")
     if not args.checkpoint:
         paths = [ROOT / "checkpoints" / CHECKPOINT, ROOT.parent.parent / "pose_eval/checkpoints" / CHECKPOINT]
         args.checkpoint = next((p for p in paths if p.is_file()), paths[0])
     for field in ("teacher", "student", "checkpoint", "cache", "output"):
-        setattr(args, field, getattr(args, field).expanduser().resolve())
+        path = getattr(args, field)
+        if path:
+            setattr(args, field, path.expanduser().resolve())
     for f in (args.teacher, args.student, args.checkpoint):
-        if not f.is_file():
+        if f and not f.is_file():
             parser.error(f"Missing input: {f}")
     if not shutil.which("ffmpeg"):
         parser.error("Install ffmpeg and add it to PATH")
