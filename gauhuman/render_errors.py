@@ -1,4 +1,4 @@
-"""Render the trained avatar with the grader's errors highlighted: orange 10-20 deg off, red over 20.
+"""Render the trained avatar with the grader's errors highlighted: red where a body part is over 20 deg off.
 
 Run from the GauHuman checkout (run_gauhuman.py does this):
     python ../render_errors.py -m output/gvhmr/<name> --grade-dir <grader results> \
@@ -26,7 +26,7 @@ from scene.gvhmr_reader import big_pose, frame_camera, smplx_model  # noqa: E402
 from utils.camera_utils import loadCam  # noqa: E402
 from utils.sh_utils import eval_sh  # noqa: E402
 
-from error_colors import joint_tints, load_errors  # noqa: E402
+from error_colors import RED_OVER, joint_tints, load_errors  # noqa: E402
 
 
 # Work out how strongly each Gaussian moves with each SMPL-X joint, the way GauHuman's renderer does:
@@ -40,8 +40,16 @@ def skinning_weights(gaussians, big_pose_vertices):
     return F.softmax(torch.log(weights + 1e-9) + offset, dim=-1)
 
 
+# Tint each Gaussian by the errors of the joints it moves with, in proportion to its skinning weights.
+# returns (N, 1) how strongly each Gaussian is tinted and (N, 3) its tint color, already times that
+def gaussian_tints(weights, bone_errors):
+    rgb_j, alpha_j = (torch.from_numpy(x).to(weights.device) for x in joint_tints(bone_errors))
+    return weights @ alpha_j[:, None], weights @ (rgb_j * alpha_j[:, None])
+
+
 # Render the avatar with each Gaussian's color mixed toward its tint.
 # alpha = how much, tint = color * alpha
+# returns GauHuman's render() output for the tinted avatar
 def render_tinted(cam, gaussians, pipe, bg, alpha, tint):
     # Render once to get the pose, then work out each Gaussian's trained color from this view.
     plain = render(cam, gaussians, pipe, bg, return_smpl_rot=True)
@@ -51,14 +59,8 @@ def render_tinted(cam, gaussians, pipe, bg, alpha, tint):
     dirs = F.normalize(posed - cam.camera_center, dim=1)
     color = torch.clamp_min(eval_sh(gaussians.active_sh_degree, shs, dirs) + 0.5, 0.0)
 
-    # Render again with the tinted colors, and clear everything outside the body's bounds as GauHuman's
-    # render.py does.
-    image = render(cam, gaussians, pipe, bg, override_color=(1 - alpha) * color + tint,
-                   transforms=T, translation=t)["render"]
-    image.permute(1, 2, 0)[cam.bound_mask[0] == 0] = bg
-
-    # Convert it to an 8-bit BGR image for OpenCV.
-    return (image.clamp(0, 1).permute(1, 2, 0).cpu().numpy()[..., ::-1] * 255).astype(np.uint8)
+    # Render again with the tinted colors.
+    return render(cam, gaussians, pipe, bg, override_color=(1 - alpha) * color + tint, transforms=T, translation=t)
 
 
 # Render each matched student frame next to the avatar tinted by its errors, and save the video.
@@ -99,15 +101,15 @@ def main():
         rgb = bgr[..., ::-1].astype(np.float32) / 255
         cam = loadCam(dataset, pair, frame_camera(fits, body, big, int(fid), pair, rgb, np.ones(rgb.shape[:2])), 1.0)
 
-        # Tint each Gaussian by the errors of the joints it moves with, in proportion to its skinning weights.
-        rgb_j, alpha_j = (torch.from_numpy(x).cuda() for x in joint_tints(errors[pair]))
-        alpha = weights @ alpha_j[:, None]          # (N, 1) how strongly each Gaussian is tinted
-        tint = weights @ (rgb_j * alpha_j[:, None])  # (N, 3) its tint color, already times alpha
-        avatar = render_tinted(cam, gaussians, pipe, bg, alpha, tint)
+        # Render the avatar tinted by this pair's errors, clear everything outside the body's bounds as
+        # GauHuman's render.py does, and convert it to an 8-bit BGR image for OpenCV.
+        image = render_tinted(cam, gaussians, pipe, bg, *gaussian_tints(weights, errors[pair]))["render"]
+        image.permute(1, 2, 0)[cam.bound_mask[0] == 0] = bg
+        avatar = (image.clamp(0, 1).permute(1, 2, 0).cpu().numpy()[..., ::-1] * 255).astype(np.uint8)
 
         # Put the video frame next to the avatar, label it, and add it to the video.
         panel = np.hstack([cv2.resize(bgr, avatar.shape[1::-1]), avatar])
-        cv2.putText(panel, f"frame {fid}   orange: 10-20 deg off   red: over 20", (12, 30),
+        cv2.putText(panel, f"frame {fid}   red: over {RED_OVER} deg off", (12, 30),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
         if writer is None:
             writer = cv2.VideoWriter(args.out, cv2.VideoWriter_fourcc(*"mp4v"), cap.get(cv2.CAP_PROP_FPS),

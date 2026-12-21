@@ -1,13 +1,13 @@
 #Grader errors 
-#The grader's details.npz has bone_errors -> highlight color for each SMPL-X joint, matching the grader's skeleton colors
+#The grader's details.npz has bone_errors -> a red highlight for each SMPL-X joint that is far off, in the grader's red
 
 import numpy as np
 
 # Parents of the first 22 SMPL-X joints, as in pose_eval/evaluate_poses_GVHMR.py.
 PARENTS = np.array([-1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 12, 13, 14, 16, 17, 18, 19])
 
-# The tints for 10-20 and over 20 degrees off, as RGB from 0 to 1.
-ORANGE, RED = np.array([1.0, 0.71, 0.0]), np.array([1.0, 0.27, 0.0])
+# Body parts more than RED_OVER degrees off are tinted RED, the grader's color for them (RGB from 0 to 1).
+RED_OVER, RED = 20, np.array([1.0, 0.27, 0.0])
 
 
 # Read the grader's details.npz
@@ -31,10 +31,8 @@ def joint_errors(bone_errors):
     return e
 
 
-# Turn bone errors into a tint for each joint: none up to 10 deg, orange up to 20, red beyond.
+# Turn bone errors into a tint for each joint: red beyond RED_OVER degrees off, none otherwise.
 # returns (55, 3) tint colors and (55,) tint strengths
 def joint_tints(bone_errors, strength=0.7):
-    e = joint_errors(bone_errors)
-    rgb = np.where((e > 20)[:, None], RED, ORANGE).astype(np.float32)
-    alpha = np.where(e > 10, strength, 0).astype(np.float32)
-    return rgb, alpha
+    alpha = np.where(joint_errors(bone_errors) > RED_OVER, strength, 0).astype(np.float32)
+    return np.tile(RED, (55, 1)).astype(np.float32), alpha
