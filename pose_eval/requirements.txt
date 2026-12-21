@@ -1,0 +1,8 @@
+# Grading existing GVHMR results with Python 3.10
+numpy==1.23.5
+scipy==1.15.3
+opencv-python==4.11.0.86
+torch==2.3.0
+smplx==0.1.28
+roma==1.8.0
+human-body-prior @ git+https://github.com/nghorbani/human_body_prior.git@4c246d8a83ce16d3cff9c79dcf04d81fa440a6bc
