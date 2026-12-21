@@ -80,7 +80,7 @@ P = np.array([
 
 
 def load(path):
-    # Only use trusted GVHMR results and PoseScript checkpoints.
+    # Only use trusted motion results and PoseScript checkpoints.
     return torch.load(path, map_location="cpu", weights_only=False)
 
 
@@ -130,7 +130,7 @@ def reconstruct(data, model, device, key, vertices=None):
 
     reconstructed_joints = []
     model_defaults = {
-        "left_hand_pose": 12, "right_hand_pose": 12, "expression": 10,
+        "left_hand_pose": 45, "right_hand_pose": 45, "expression": 10,
         "jaw_pose": 3, "leye_pose": 3, "reye_pose": 3
     }
     with torch.no_grad():
@@ -293,8 +293,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu", help="Computational device")
 
-    parser.add_argument("--teacher", required=True, help="Path to the teacher's GVHMR results file")
-    parser.add_argument("--student", required=True, help="Path to the student's GVHMR results file")
+    parser.add_argument("--teacher", required=True, help="Path to the teacher's motion results file")
+    parser.add_argument("--student", required=True, help="Path to the student's motion results file")
     parser.add_argument("--teacher-video", required=True, help="Path to the teacher's processed video")
     parser.add_argument("--student-video", required=True, help="Path to the student's processed video")
 
@@ -312,7 +312,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
 
-    print("[1/6] Loading GVHMR results...", flush=True)
+    print("[1/6] Loading SMPL-X motion...", flush=True)
 
     t = load(args.teacher)
     s = load(args.student)
@@ -329,9 +329,9 @@ def main():
 
     sys.path.insert(0, str(ps / "src"))
 
-    # Match GVHMR's supermotion settings using the SMPL-X package directly.
+    # Full hand vectors allow FlowHMR finger motion and default GVHMR hands.
     model = smplx.create(str(models), model_type="smplx", gender="neutral", ext="npz",
-                         num_pca_comps=12, flat_hand_mean=False).to(args.device).eval()
+                         use_pca=False, flat_hand_mean=False).to(args.device).eval()
 
 
     print("[2/6] Reconstructing 3D joints...", flush=True)
@@ -347,9 +347,10 @@ def main():
     # Project the camera-space joints onto the original videos.
     xy = [project(joints, data["K_fullimg"].numpy()) for joints, data in zip(cam, [t, s])]
 
-    # Align teacher and student frames using the specified temporal offset.
-    i = np.arange(max(0, -args.offset), min(len(world[0]), len(world[1]) - args.offset))
-    k = i + args.offset
+    # Compensate for any frames dropped before a FlowHMR track starts.
+    offset = args.offset + t.get("source_start", 0) - s.get("source_start", 0)
+    i = np.arange(max(0, -offset), min(len(world[0]), len(world[1]) - offset))
+    k = i + offset
 
     if not len(i):
         raise ValueError("No overlapping frames")
@@ -478,6 +479,8 @@ def main():
         student_xy=xy[1],
         angle_errors=ae,
         bone_errors=be,
+        teacher_source_frames=i + t.get("source_start", 0),
+        student_source_frames=k + s.get("source_start", 0),
         teacher_frames=i,
         student_frames=k,
         bone_names=NAMES[1:],
@@ -494,6 +497,7 @@ def main():
     # Store additional information about the evaluation configuration.
     summary["angle_metric"] = "local_rotation_geodesic_deg"
     summary["root_reference"] = "first_matched_heading"
+    summary["model"] = t.get("hand_source", "GVHMR")
     summary["matched_frames"] = len(i)
     summary["offset_frames"] = args.offset
     summary["pose_metric"] = args.pose_metric

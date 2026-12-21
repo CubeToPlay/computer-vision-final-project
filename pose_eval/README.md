@@ -4,6 +4,32 @@ Start with one teacher recording and one student recording of the same routine. 
 
 Run the Bash blocks in order from the team repository root. Use the same terminal so the variables carry over between stages.
 
+## Run both models
+
+Use one dancer per video and a fixed camera. From the repository root on LabComputer:
+
+```bash
+cd pose_eval
+conda activate gvhmr
+python run_pipeline.py --teacher videos/teacher.mov --student videos/student.mov
+```
+
+For a new machine, complete the setup below first. Both models run by default. Append any of these options to the command:
+
+- `--model gvhmr` or `--model flowhmr` runs just one.
+- `--redo-teacher` reruns teacher recovery for each selected model, even if cached.
+- `--offset 5` matches teacher frame 0 to student frame 5 on the 30 fps timeline.
+- `--output results/pipeline/take2` keeps another comparison. The default is `results/pipeline/`, with a subfolder for each model. Reusing the same output replaces that model's results.
+- `--cache /path/to/private/cache` changes the local cache. LabComputer's .motion_cache points to the secondary SSD.
+
+The runner converts clips to 30 fps and caches each recording by content, dancer role and model. Unchanged recordings reuse motion. Replacing a file under the same name triggers fresh inference. If model weights or conversion settings change, use a fresh cache. Grading and rendering run every time. Check the terminal exit status before using an existing results folder.
+
+### FlowHMR setup for a new machine
+
+Install [FlowHMR V2M](https://github.com/flowhmr/flowhmr/blob/534f5a1f3041f728517657ebe1f88380811a0075/docs/install.md) in `pose_eval/FlowHMR` at revision `534f5a1f3041f728517657ebe1f88380811a0075` with the SAM submodule, authorized SAM weights, neutral AMASS SMPL-H, joint regressor, YOLO26m and flowhmr_latest. Use a separate flowhmr Conda environment. Activate gvhmr to run the pipeline. The runner finds the sibling flowhmr environment or accepts `--flow-python /path/to/flowhmr/bin/python`.
+
+FlowHMR mode still needs the GVHMR checkout and ViTPose weights for the 2D camera fit. It does not run GVHMR 3D inference. The converter preserves the SMPL-H pelvis trajectory and local rotations, uses neutral SMPL-X shape and keeps finger rotations. The fixed camera is estimated from torso and limb keypoints, excluding wrists. Camera alignment is approximate. Check `camera_fit_px` in each motion NPZ and inspect the overlays. The 21 joint score includes wrists and excludes fingers. Use the source frame indices in details.npz if detection starts late.
+
 ## One-time setup
 
 Use Linux x86-64 with an NVIDIA GPU, a CUDA 12.1-compatible driver, Conda, Git and FFmpeg. On LabComputer, run `cd pose_eval` and `conda activate gvhmr`, then skip to Stage 1 if the models are already installed.
@@ -29,7 +55,11 @@ mkdir -p videos checkpoints
 - Follow [GVHMR's model setup](https://github.com/zju3dv/GVHMR/blob/ee960bb6e2ea2d381aa97f08e9b71ef320b624b1/docs/INSTALL.md#inputs--outputs) for the GVHMR, HMR2, ViTPose and YOLO weights under `GVHMR/inputs/checkpoints/`. Put the licensed neutral models in `body_models/smpl/SMPL_NEUTRAL.pkl` and `body_models/smplx/SMPLX_NEUTRAL.npz` under that directory.
 - Extract the [PoseScript retrieval checkpoint](https://download.europe.naverlabs.com/ComputerVision/PoseFix/ret_distilbert_dataPSA2ftPSH2.zip) into `pose_eval/checkpoints/`. The command below expects `ret_distilbert_dataPSA2ftPSH2/seed1/checkpoint_best.pth` inside it.
 
-## Stage 1 — Recover motion from your videos
+## Manual GVHMR alternative
+
+The two stages below are equivalent to running GVHMR separately. Skip them if you used run_pipeline.py.
+
+### Stage 1 — Recover motion from your videos
 
 From `pose_eval/`, put your recordings in `videos/` and edit the first three variables below. Use a **new run name** each time you change the videos. GVHMR reuses predictions when the output path already exists. Use letters, numbers and underscores in the run name.
 
@@ -56,7 +86,7 @@ Use `-s` for a stationary camera. Remove it for any clip recorded with a moving 
 
 Check `GVHMR/outputs/$RUN/teacher/` and `GVHMR/outputs/$RUN/student/`. Each should contain `hmr4d_results.pt` (motion predictions) and `0_input_video.mp4` (matching video). Use these processed clips for grading.
 
-## Stage 2 — Compare the two performances
+### Stage 2 — Compare the two performances
 
 Run from `pose_eval/` with the same `RUN`. To regrade saved motion in a new terminal, activate `gvhmr` and set `RUN=practice_01` again. For the original lab recordings under `GVHMR/outputs/demo/`, use `RUN=demo`.
 

@@ -18,3 +18,7 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+
+# Local inference caches and generated comparisons
+/results/pipeline/
+/.motion_cache

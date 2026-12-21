@@ -41,13 +41,21 @@ def export_motion(data, video, fps, size, count):
 
     motion = dict(K=frames(data["K_fullimg"], 9).reshape(n, 3, 3), fps=fps,
                   image_size_wh=np.array(size), expression=np.zeros((n, 10), "f"),
-                  hand_source="default")
+                  hand_source=data.get("hand_source", "default"), source_start=data.get("source_start", 0))
+    if "camera_fit_px" in data:
+        motion["camera_fit_px"] = data["camera_fit_px"]
+        for key in ("world_to_camera_R", "world_to_camera_t"):
+            motion[key] = data[key].numpy()
 
     for space in ("global", "incam"):
         p = data["smpl_params_" + space]
         pose = np.zeros((n, 55, 3), "f")
         pose[:, 0] = frames(p["global_orient"], 3)
         pose[:, 1:22] = frames(p["body_pose"], 63).reshape(n, 21, 3)
+        for side, start in (("left", 25), ("right", 40)):
+            key = side + "_hand_pose"
+            if key in p:
+                pose[:, start:start+15] = frames(p[key], 45).reshape(n, 15, 3)
         motion[space + "_fullpose"] = pose
         motion[space + "_transl"] = frames(p["transl"], 3)
         motion[space + "_betas"] = frames(p["betas"], 10)
@@ -103,7 +111,9 @@ For another camera use global with the corresponding calibrated world-to-camera 
 The files contain estimated intrinsics, frame rate and image_size_wh. No measured extrinsics
 are supplied. Translation is in meters. The global and incam tracks cover the full clips.
 
-The hands use the default SMPL-X finger pose.
+hand_source identifies default GVHMR fingers or estimated FlowHMR fingers.
+FlowHMR uses neutral shape and an estimated static camera fit for projection.
+source_start gives the original 30 fps frame index of the first exported pose.
 The grader scores wrists but excludes finger articulation. Angle and bone errors have 21
 columns in SMPL-X order starting at joint 1. Bone names refer to the child joint.
 Match each error row to teacher_frames and student_frames before highlighting.
