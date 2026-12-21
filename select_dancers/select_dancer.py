@@ -15,12 +15,22 @@ import argparse
 import shutil
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import numpy as np
 import torch
 
 import tracking
+
+# Stand in for PyTorch3D's compiled part when it is missing, as run_gvhmr.py does.
+# pick uses GVHMR's box helper, whose imports load PyTorch3D but never call its compiled part.
+try:
+    import pytorch3d._C
+except ImportError:
+    _C = types.ModuleType("pytorch3d._C")
+    _C.EPS, _C.MAX_UINT = 1e-6, 2**32 - 1
+    sys.modules["pytorch3d._C"] = _C
 
 
 # Number everyone in the video so the teacher and student can be picked.
