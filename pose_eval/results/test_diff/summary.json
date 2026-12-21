@@ -1,0 +1,17 @@
+{
+  "pose_cosine": 0.999990967696145,
+  "centered_cosine": 0.8004197154644151,
+  "angle_error_deg": 4.535316307497435,
+  "bone_error_deg": 5.843726090858828,
+  "pose_score": 81.47218537810664,
+  "angle_score": 95.8868648130393,
+  "bone_score": 94.31767337807605,
+  "total": 90.37096911148737,
+  "angle_metric": "local_rotation_geodesic_deg",
+  "root_reference": "first_matched_heading",
+  "matched_frames": 149,
+  "offset_frames": 0,
+  "pose_metric": "centered",
+  "center_reference": "teacher_full_sequence",
+  "centered_fallback_frames": 0
+}

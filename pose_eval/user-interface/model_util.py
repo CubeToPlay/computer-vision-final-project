@@ -37,6 +37,8 @@ def preflight() -> list[str]:
     problems = []
     if shutil.which("ffmpeg") is None:
         problems.append("ffmpeg is not on PATH")
+    if shutil.which("ffprobe") is None:
+        problems.append("ffprobe is not on PATH (Gradio needs it to show the result video)")
     if not (GVHMR / "tools" / "demo" / "demo.py").is_file():
         problems.append("GVHMR/ is missing")
     if not (ROOT / "evaluate_poses_GVHMR.py").is_file():
@@ -83,9 +85,9 @@ def cancel():
 
 def run_job(teacher: str, student: str, stationary: bool = True, offset: int = 0) -> object:
     if os.environ.get("UI_DEMO"):
-        d = RESULTS / "gvhmr"      # copy summary.json, frame_scores.csv and any short mp4 named comparison.mp4 here
+        d = RESULTS / "test"      # copy summary.json, frame_scores.csv and any short mp4 named comparison.mp4 here
         time.sleep(2)
-        return {"run": "gvhmr", "dir": d, "video": d / "comparison.mp4",
+        return {"run": "test", "dir": d, "video": d / "comparison.mp4",
                 "summary": json.loads((d / "summary.json").read_text()),
                 "frame_scores": d / "frame_scores.csv"}
 

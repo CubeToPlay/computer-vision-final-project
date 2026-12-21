@@ -6,3 +6,4 @@ ffmpeg-python
 trimesh
 imageio
 scipy
+ffprobe
