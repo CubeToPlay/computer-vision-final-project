@@ -90,14 +90,14 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path, stationary, of
         yield (gr.skip(),) * 9
         return
 
-    yield (gr.update(interactive=False), gr.update(interactive=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.update(label="Waiting for 3D Reconstruction... (may take a while)", interactive=False))
+    yield (gr.update(interactive=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.update(label="Waiting for 3D Reconstruction... (may take a while)", interactive=False))
 
     # Save the videos in a directory
     try:
         _, teacher_saved_path, student_saved_path = saveVideos(teacher_video_path, student_video_path)
         result = model_util.run_job(teacher_saved_path, student_saved_path, bool(stationary), int(offset or 0))
     except Exception as e:
-        yield (gr.skip(), gr.update(interactive=True), gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.skip())
+        yield (gr.update(interactive=True), gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.skip())
         raise gr.Error(str(e))
     # result = model_util.run_job(teacher_saved_path, student_saved_path, bool(stationary), int(offset or 0))
 
@@ -113,7 +113,7 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path, stationary, of
 
     evaluated_video_path = str(result["video"])
 
-    yield (gr.update(interactive=False), gr.update(interactive=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), evaluated_video_path, f"**Score:** {result['summary'].get('total', 0):.1f}/100", score_list, gr.update(label="Waiting for 3D Reconstruction... (may take a while)"))
+    yield (gr.update(interactive=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), evaluated_video_path, f"**Score:** {result['summary'].get('total', 0):.1f}/100", score_list, gr.update(label="Waiting for 3D Reconstruction... (may take a while)"))
 
     # Render SMPL
     time.sleep(10)
@@ -122,7 +122,7 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path, stationary, of
     # evaluated_zip_path = shutil.make_archive(str(SAVE_ROOT / f"{saved_dir_path.name}_results"), "zip", root_dir=saved_dir_path)
     evaluated_zip_path = shutil.make_archive(str(model_util.RESULTS / f"{result['run']}_results"), "zip", root_dir=result["dir"])
 
-    yield (gr.update(interactive=True), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.update(label="Download Results", value=evaluated_zip_path, interactive=True))
+    yield (gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.update(label="Download Results", value=evaluated_zip_path, interactive=True))
 
 def onStopButtonClick():
     model_util.cancel()
@@ -168,13 +168,13 @@ with gr.Blocks() as interface:
         with gr.Column(scale=3, visible=True) as loading_column:
             processing_html = gr.HTML(value='<h1 class="full-box centered-md"><div class="loading-dots">Processing</div></h1>', elem_id="full-html", visible=False)
 
-    smpl_video_result = gr.Video(sources=[], label="SMPL", interactive=False, include_audio=False, visible=False, elem_id="smpl_result")
+    # smpl_video_result = gr.Video(sources=[], label="SMPL", interactive=False, include_audio=False, visible=False, elem_id="smpl_result")
 
     # Evaluates the videos by calling the required models
     run_event = run_btn.click(
         fn=onEvaluateButtonClick,
         inputs=[teacher_video_input, student_video_input, stationary_checkbox_input, offset_number_input],
-        outputs=[smpl_video_result, run_btn, loading_column, processing_html, results_column, compare_video_result, output_score_markdown, plot_output, download_button],
+        outputs=[run_btn, loading_column, processing_html, results_column, compare_video_result, output_score_markdown, plot_output, download_button],
     )
 
     stop_btn.click(
