@@ -1,0 +1,31 @@
+/GVHMR/
+/posescript/
+/PoseScript/
+/FlowHMR/
+/checkpoints/
+/videos/
+*.pt
+*.pth
+*.pkl
+*.npz
+*.ckpt
+*.mp4
+*.mov
+*.MOV
+*.zip
+.venv/
+.env
+__pycache__/
+*.py[cod]
+.DS_Store
+
+# Local inference caches and generated comparisons
+/results/pipeline/
+/.motion_cache
+
+# Keep UI environments, recordings and per-run outputs local.
+/.ui
+/.ui-hub
+/.ui-sam
+/results/runs
+/results/library

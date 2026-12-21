@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Motion study · Dance gallery</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#172e32;font:15px system-ui,sans-serif}main{max-width:1240px;width:95%;margin:22px auto}
+header,.row,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header{justify-content:space-between}h1{font-size:28px;letter-spacing:-1px;margin:2px 0}
+small,label{font-size:12px;font-weight:600;color:#506266}small{letter-spacing:1.6px;text-transform:uppercase}
+button,select{background:white;color:inherit;padding:8px 12px;border:1px solid #ced8d6;border-radius:8px;font:600 14px system-ui;cursor:pointer}
+select{display:block;margin-top:4px;width:100%}button:hover{border-color:#087766}#play{background:#07695f;color:white;min-width:74px}
+nav{margin:18px 0}nav label{flex:1;min-width:135px}section{background:white;border:1px solid #d4dedb;border-radius:16px;overflow:hidden}
+#stage{height:clamp(310px,54vh,700px);position:relative;background:radial-gradient(ellipse at 50% 42%,#fff,#dfe9ed);overflow:hidden;touch-action:none;cursor:grab}
+#stage:active{cursor:grabbing}canvas,#films{position:absolute;width:100%;height:100%;inset:0}#films{display:flex;background:#172e32}video{width:50%;object-fit:contain}#hud{pointer-events:none}
+#status{position:absolute;top:45%;width:100%;text-align:center;background:white;padding:16px}
+[hidden]{display:none!important}.bar{padding:12px 18px;justify-content:space-between}.score{font-variant-numeric:tabular-nums;font-size:21px;color:#07695f}
+#plot{position:static;display:block;height:42px}#seek{width:100%;margin:0;display:block;cursor:pointer}input{accent-color:#087766}footer{color:#526465;font-size:13px;text-align:center;margin:14px 0}#frame{font-variant-numeric:tabular-nums}
+@media(max-width:650px){.bar{padding:10px}.row{gap:6px}button{padding:7px}#stage{height:310px}main{margin:12px auto}}
+</style>
+<main>
+<header><div><small>Motion study &nbsp; / &nbsp; Offline gallery</small><h1>Dance comparison</h1></div>
+<div><small>Similarity</small><br><strong class="score" id="total">—</strong> / 100</div></header>
+<nav>
+<label>Recording<select id="preset"></select></label>
+<label>Motion recovery<select id="motion"></select></label>
+<label>Grading<select id="mode"></select></label>
+<label>View<select id="view"><option>GauHuman</option><option>SMPL-X</option></select></label>
+<label>Avatar training<select id="training"></select></label>
+</nav>
+<section>
+<div class="row bar"><label><input type="checkbox" id="errors"> Highlight student differences</label>
+<span id="legend" hidden><b style="color:#975f00">●</b> &gt;10° to 20° &nbsp; <b style="color:#dd4200">●</b> &gt;20°</span>
+<button id="reset">Reset camera</button></div>
+<div id="stage"><canvas id="gl"></canvas><div id="films" hidden><video muted playsinline></video><video muted playsinline></video></div>
+<canvas id="hud"></canvas><div id="status">Preparing animation…</div></div>
+<div class="bar"><canvas id="plot"></canvas><input type="range" id="seek" aria-label="Matched frame" min="0" value="0">
+<div class="row" style="justify-content:space-between;margin-top:8px"><div class="row">
+<button id="prev" aria-label="Previous frame">◀</button><button id="play">Play</button><button id="next" aria-label="Next frame">▶</button>
+<select id="speed" aria-label="Playback speed" style="width:auto;margin:0"><option value=".25">¼×</option><option value=".5">½×</option><option value="1" selected>1×</option></select>
+<span id="frame"></span></div><div>Frame similarity &nbsp;<strong id="score" class="score"></strong></div></div></div>
+</section>
+<footer>Drag to orbit · Shift + drag to pan · Scroll to zoom · Space to play · Arrow keys to step</footer>
+</main>
+<script type="application/json" id="data">/*DATA*/</script>
+<script>/*PLAYER*/</script>
+</html>
