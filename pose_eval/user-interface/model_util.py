@@ -9,8 +9,9 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Iterator
+import threading
 
+_stop = threading.Event()
 _current = None
 
 # pose_eval/
@@ -54,8 +55,10 @@ def new_run_name() -> str:
 def _stream(cmd, cwd, log_file, env=None):
     full_env = {**os.environ, "PYTHONUNBUFFERED": "1", **(env or {})}
     with open(log_file, "a") as log:
+        if _stop.is_set(): raise RuntimeError("Cancelled")
         proc = subprocess.Popen(cmd, cwd=cwd, env=full_env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         global _current; _current = proc
+        if _stop.is_set(): raise RuntimeError("Cancelled")
     try:
         rc = proc.wait()
     finally:
@@ -69,12 +72,25 @@ def _stream(cmd, cwd, log_file, env=None):
     if rc != 0:
         tail = "\n".join(Path(log_file).read_text(errors="replace").splitlines()[-15:])
         raise RuntimeError(f"{Path(cmd[0]).name} failed (exit {rc}). Last output:\n{tail}")
- 
+
 def cancel():
+    _stop.set()
     if _current and _current.poll() is None:
-        os.killpg(os.getpgid(_current.pid), signal.SIGTERM)
+        try:
+            os.killpg(os.getpgid(_current.pid), signal.SIGTERM)
+        except ProcessLookupError:
+            pass
 
 def run_job(teacher: str, student: str, stationary: bool = True, offset: int = 0) -> object:
+    if os.environ.get("UI_DEMO"):
+        d = RESULTS / "gvhmr"      # copy summary.json, frame_scores.csv and any short mp4 named comparison.mp4 here
+        time.sleep(2)
+        return {"run": "gvhmr", "dir": d, "video": d / "comparison.mp4",
+                "summary": json.loads((d / "summary.json").read_text()),
+                "frame_scores": d / "frame_scores.csv"}
+
+    _stop.clear()
+
     problems = preflight()
     if problems:
         raise RuntimeError("Setup incomplete:\n- " + "\n- ".join(problems))
@@ -84,11 +100,14 @@ def run_job(teacher: str, student: str, stationary: bool = True, offset: int = 0
     vid_dir.mkdir(parents=True)
     gvhmr_env = {"PYTHONPATH": os.pathsep.join(filter(None, [str(GVHMR), os.environ.get("PYTHONPATH")]))}
 
+    log_file = vid_dir / "pipeline.log"
+    log_file.mkdir(parents=True)
+
     # Use ffmpeg to convert videos to 30 fps and match their encodings
     for who, src in (("teacher", teacher), ("student", student)):
         _stream(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "warning", "-n", "-i", src,
              "-an", "-vf", "fps=30", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-             str(vid_dir / f"{who}.mp4")], ROOT)
+             str(vid_dir / f"{who}.mp4")], ROOT, log_file)
 
     # 
     for n, who in enumerate(("teacher", "student"), start=2):
@@ -96,7 +115,7 @@ def run_job(teacher: str, student: str, stationary: bool = True, offset: int = 0
                "--output_root", f"outputs/{run}"]
         if stationary:
             cmd.append("-s")
-        _stream(cmd, GVHMR, gvhmr_env)
+        _stream(cmd, GVHMR, log_file, gvhmr_env)
         if not (GVHMR / "outputs" / run / who / "hmr4d_results.pt").is_file():
             raise RuntimeError(f"GVHMR finished but produced no hmr4d_results.pt for the {who} video")
  
@@ -110,7 +129,7 @@ def run_job(teacher: str, student: str, stationary: bool = True, offset: int = 0
            "--output", f"results/{run}"]
     if offset:
         cmd += ["--offset", str(offset)]
-    _stream(cmd, ROOT)
+    _stream(cmd, ROOT, log_file)
  
     video = res_dir / "comparison.mp4"
     if not video.is_file():

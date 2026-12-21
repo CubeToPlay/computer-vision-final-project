@@ -51,7 +51,7 @@ css = """
 }
 """
 
-SAVE_ROOT = Path("evals")
+SAVE_ROOT = model_util.ROOT / "evals"
 
 
 def load_frame_scores(csv_path):
@@ -90,11 +90,11 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path, stationary, of
         yield (gr.skip(),) * 9
         return
 
-    yield (gr.update(interactive=False), gr.update(interactive=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.skip())
+    yield (gr.update(interactive=False), gr.update(interactive=False), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.update(label="Waiting for 3D Reconstruction... (may take a while)", interactive=False))
 
     # Save the videos in a directory
-    teacher_saved_path, student_saved_path = saveVideos(teacher_video_path, student_video_path)
     try:
+        _, teacher_saved_path, student_saved_path = saveVideos(teacher_video_path, student_video_path)
         result = model_util.run_job(teacher_saved_path, student_saved_path, bool(stationary), int(offset or 0))
     except Exception as e:
         yield (gr.skip(), gr.update(interactive=True), gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), gr.skip(), gr.skip(), gr.skip(), gr.skip())
@@ -106,16 +106,14 @@ def onEvaluateButtonClick(teacher_video_path, student_video_path, stationary, of
     # evaluated_zip_path = shutil.make_archive(str(model_util.RESULTS / f"{result['run']}_results"), "zip", root_dir=result["dir"])
 
     # assumed result types
-    time.sleep(3)
-
-    score = result["summary"]
+    # time.sleep(3)
 
     # score_list = load_frame_scores(Path("./user-interface/frame_scores.csv"))
     score_list = load_frame_scores(result["frame_scores"])
 
-    evaluated_video_path = student_saved_path
+    evaluated_video_path = str(result["video"])
 
-    yield (gr.update(interactive=False), gr.update(interactive=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), evaluated_video_path, f"**Score:** {score}/100", score_list, gr.update(label="Waiting for 3D Reconstruction... (may take a while)"))
+    yield (gr.update(interactive=False), gr.update(interactive=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), evaluated_video_path, f"**Score:** {result['summary'].get('total', 0):.1f}/100", score_list, gr.update(label="Waiting for 3D Reconstruction... (may take a while)"))
 
     # Render SMPL
     time.sleep(10)
